@@ -1,6 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 import nodemailer from 'npm:nodemailer@7.0.10';
-import {text,number,person,inspection,quantity,date} from './domain.mjs';
+import {text,number,classNumber,person,inspection,quantity,date} from './domain.mjs';
 const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Cache-Control':'no-store'};
 const table=(n:string)=>db.from('dkc_'+n);
@@ -57,7 +57,7 @@ Deno.serve(async(req:Request)=>{
  if(p.action==='inspect'){const values=inspection(p);await update('entries',p.id,{...values,inspector:u.email,checked_at:new Date().toISOString(),version:p.version+1},p.version);}
  else {admin(u);
  if(p.action==='event'){const values={title:text(p.title,150),location:text(p.location,150),date:date(p.date),season:p.date.slice(0,4),open:p.open===true};if(!values.title||!values.location)throw Error('Name und Ort fehlen.');if(p.id){const old=await one('events',p.id);if(old.season!==values.season)throw Error('Saison bestehender Rennen nicht ändern. Neues Rennen anlegen.');await update('events',p.id,values);}else await result(table('events').insert(values));}
- else if(p.action==='add'){const e=await one('events',p.eventId),d=await one('drivers',p.driverId);if(d.season!==e.season||(d.kind==='guest'&&d.event_id!==e.id))throw Error('Fahrer passt nicht zum Rennen.');await result(table('entries').insert({event_id:e.id,driver_id:d.id,number:number(p.number),transponder:text(p.transponder)}));}
+ else if(p.action==='add'){const e=await one('events',p.eventId),d=await one('drivers',p.driverId);if(d.season!==e.season||(d.kind==='guest'&&d.event_id!==e.id))throw Error('Fahrer passt nicht zum Rennen.');await result(table('entries').insert({event_id:e.id,driver_id:d.id,number:classNumber(p.number,d.klasse),transponder:text(p.transponder)}));}
  else if(p.action==='editDriver'){
  const fields=person({...p,consent:true});
  await update('drivers',p.id,{...fields,transponder:text(p.transponder)});
@@ -68,7 +68,7 @@ Deno.serve(async(req:Request)=>{
  if(error)throw Error('Einschreibung konnte nicht gelöscht werden.');
  if(!data.length)throw Error('Einschreibung nicht gefunden.');
  }
- else if(p.action==='editEntry'){await update('entries',p.id,{number:number(p.number),transponder:text(p.transponder),version:p.version+1},p.version);}
+ else if(p.action==='editEntry'){const entry=await one('entries',p.id);const driver=await one('drivers',entry.driver_id);const startNumber=number(p.number);await update('entries',p.id,{number:startNumber===entry.number?entry.number:classNumber(startNumber,driver.klasse),transponder:text(p.transponder),version:p.version+1},p.version);}
  else if(p.action==='remove')await result(table('entries').delete().eq('id',p.id));
  else if(p.action==='member'){
  const email=text(p.email).toLowerCase();if(!/^\S+@\S+\.\S+$/.test(email)||!['admin','technical'].includes(p.role))throw Error('E-Mail / Rolle prüfen.');if(email===u.email)throw Error('Eigene Rolle kann nicht verändert werden.');
