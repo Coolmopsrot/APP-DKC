@@ -1,0 +1,1 @@
+alter table public.dkc_events add column tyre_orders_from date, add column tyre_orders_until date, add constraint dkc_tyre_order_window check (tyre_orders_from is null or tyre_orders_until is null or tyre_orders_from <= tyre_orders_until);
