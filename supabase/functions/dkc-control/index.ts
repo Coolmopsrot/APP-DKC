@@ -93,8 +93,8 @@ Deno.serve(async(req:Request)=>{
  }
  if(req.method==='GET'&&path==='/championship'){
    const rounds=await result(table('championship_rounds').select('scores').eq('season','2027'));
-   const drivers=await result(table('drivers').select('id,first,last,public_listing').eq('season','2027').eq('kind','season'));
-   const names=new Map(drivers.map(d=>[d.id,d.public_listing?d.first+' '+d.last:'Name nicht veröffentlicht']));
+   const drivers=await result(table('drivers').select('id,first,last,public_listing,championship_name_public').eq('season','2027').eq('kind','season'));
+   const names=new Map(drivers.map(d=>[d.id,(d.championship_name_public??d.public_listing)?d.first+' '+d.last:'Name nicht veröffentlicht']));
    const totals=new Map<string,{name:string;klasse:string;points:number;number:string}>();
    for(const round of rounds)for(const score of round.scores){
      const key=score.driverId+':'+score.klasse;
@@ -129,7 +129,7 @@ Deno.serve(async(req:Request)=>{
  const d=person(p);const ip=req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip)))).map(x=>x.toString(16).padStart(2,'0')).join('');const allowed=await result(db.rpc('dkc_rate_check',{p_key:hash}));if(!allowed)return json({error:'Zu viele Anfragen. Bitte in 10 Minuten erneut versuchen.'},429);
  if(path==='/register'){
  if(!['season','guest'].includes(p.kind)||!/^\d{4}$/.test(p.season))throw Error('Saison und Anmeldeart prüfen.');let event=null;if(p.kind==='guest'){event=await one('events',p.eventId);if(!event.open||event.season!==p.season)throw Error('Anmeldung für dieses Rennen geschlossen.');}
- const id=crypto.randomUUID();await result(table('drivers').insert({...d,id,transponder:text(p.transponder),kind:p.kind,public_listing:p.kind==='season'&&p.publish===true,season:p.season,event_id:event?.id||null}));const mailSent=await sendRegistrationConfirmation({...d,kind:p.kind,season:p.season},event);return json({ok:true,id,mailSent});}
+ const id=crypto.randomUUID();await result(table('drivers').insert({...d,id,transponder:text(p.transponder),kind:p.kind,public_listing:p.kind==='season'&&p.publish===true,championship_name_public:p.kind==='season'&&p.publish===true,season:p.season,event_id:event?.id||null}));const mailSent=await sendRegistrationConfirmation({...d,kind:p.kind,season:p.season},event);return json({ok:true,id,mailSent});}
  if(!/^[0-9a-f-]{36}$/i.test(p.requestId))throw Error('Bestellkennung fehlt.');const old=await result(table('orders').select('id,email').eq('request_id',p.requestId).maybeSingle());if(old){if(old.email!==d.email)throw Error('Bestellkennung bereits verwendet.');return json({ok:true,id:old.id,duplicate:true,mailSent:false});}
  const offer=await one('offers',p.offerId),event=await one('events',offer.event_id);const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(!offer.open||(offer.deadline&&offer.deadline<today)||(event.tyre_orders_from&&today<event.tyre_orders_from)||(event.tyre_orders_until&&today>event.tyre_orders_until))throw Error('Bestellung geschlossen.');if(offer.price_cents!==p.expectedPriceCents)throw Error('Preis wurde geändert. Bitte neu laden.');const qty=quantity(p.quantity),id=crypto.randomUUID();await result(table('orders').insert({...d,id,request_id:p.requestId,offer_id:offer.id,event_id:offer.event_id,product:offer.name,price_cents:offer.price_cents,quantity:qty}));const mailSent=event.title.startsWith('TEST')?false:await mail(d,`Deine Reifenbestellung ist eingegangen.\nBestellnummer: ${id}\nRennen: ${event.title}\n${qty} × ${offer.name}\nGesamt: ${(qty*offer.price_cents/100).toFixed(2)} EUR\nAbholung und Zahlung gemäß Veranstalterhinweis.`);return json({ok:true,id,mailSent});}
  const u=await user(req);
@@ -168,7 +168,15 @@ Deno.serve(async(req:Request)=>{
  else if(p.action==='add'){const e=await one('events',p.eventId),d=await one('drivers',p.driverId);if(d.season!==e.season||(d.kind==='guest'&&d.event_id!==e.id))throw Error('Fahrer passt nicht zum Rennen.');await result(table('entries').insert({event_id:e.id,driver_id:d.id,number:classNumber(p.number,d.klasse),transponder:text(p.transponder)}));}
  else if(p.action==='editDriver'){
  const fields=person({...p,consent:true});
- await update('drivers',p.id,{...fields,transponder:text(p.transponder)});
+ const publication:Record<string,boolean>={};
+ if(typeof p.publicListing==='boolean'){
+   const driver=await one('drivers',p.id);
+   if(driver.kind==='season'){
+     publication.public_listing=p.publicListing;
+     publication.championship_name_public=p.publicListing&&(driver.championship_name_public??driver.public_listing)===true;
+   }
+ }
+ await update('drivers',p.id,{...fields,...publication,transponder:text(p.transponder)});
  }
  else if(p.action==='resendRegistrationMail'){
  const driver=await one('drivers',p.id);
