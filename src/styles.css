@@ -19,3 +19,24 @@
 .portal-tabs{display:flex;flex-direction:row;gap:8px;margin:24px 0;padding:7px;background:#e8e9ec;border-radius:9px}.portal-tabs a{flex:1;justify-content:center;padding:13px 10px;border-radius:6px;font-weight:600;font-size:12px;color:#666b74}.portal-tabs a.selected{background:#191a1d;color:#ffda31}.portal-tabs a:hover{background:#fff}.portal-tabs a.selected:hover{background:#292b31}.event-services{padding:8px 0 20px}.service-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:25px;margin:15px 0 24px}.service-heading h2{margin-bottom:9px}.service-heading p{font-size:12px;margin:0}.service-heading>.field{min-width:230px}.service-heading .field select{max-width:330px}.service-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-bottom:24px}.service-metrics>.card{padding:20px;border-top:3px solid #ffd21c}.service-metrics small{display:block;color:#7b808a}.service-metrics strong{font-size:28px;display:block;margin-top:12px}.offer-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-bottom:26px}.offer-card{padding:25px;border-top:3px solid #e31924}.offer-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:25px;gap:8px}.offer-top>svg{color:#27292f}.offer-price{font-size:30px;font-weight:650;letter-spacing:-1px;margin:18px 0}.offer-price small{font-size:11px;letter-spacing:0;color:#9398a1;font-weight:400}.offer-card p{font-size:12px;white-space:pre-wrap}.orders-table{margin:25px 0}.document-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:18px}.document-card{padding:24px;display:flex;gap:17px;align-items:flex-start}.document-card>svg{color:#c21b25;flex:none}.document-card>div{min-width:0;flex:1}.document-card h3{overflow-wrap:anywhere}.document-card p{font-size:11px;margin-bottom:12px}.document-card .actions{flex-wrap:wrap;align-items:center}.document-card .actions button,.download-link{font-size:11px}.download-link{font-weight:650;color:#bf1924;display:inline-flex;gap:7px;padding:8px 0}.service-success{display:flex;gap:10px;align-items:center;border:1px solid #c7e9d9;background:#eef9f4;padding:16px;border-radius:7px;margin:20px 0;color:#236b4c;font-size:12px;overflow-wrap:anywhere}.order-total{display:flex;justify-content:space-between;padding:18px;background:#f5f6f8;border-radius:7px;margin:12px 0;font-size:14px}.order-total strong{font-size:22px}.event-services .modal .field textarea{min-height:80px}.sidebar nav{gap:3px}.sidebar .navlabel{margin-top:24px}.sidebar nav button{padding-top:11px;padding-bottom:11px}.sidebar-bottom>p{font-size:24px;margin:16px 0}.public .event-services{min-height:65vh}@media(max-width:1100px){.offer-grid{grid-template-columns:repeat(2,1fr)}.document-grid{grid-template-columns:1fr}.service-heading{flex-wrap:wrap}.service-heading>.field{flex:1}}@media(max-width:640px){.portal-tabs a{font-size:10px;padding:11px 5px}.portal-tabs{gap:3px}.offer-grid{grid-template-columns:1fr}.service-metrics{gap:8px}.service-metrics>.card{padding:13px 10px}.service-metrics strong{font-size:18px}.service-metrics small{font-size:9px}.document-card{padding:18px;gap:12px}.service-heading>.field{width:100%;min-width:0}.service-heading .field select{max-width:100%}.service-heading{gap:15px}.offer-card{padding:22px}.sidebar-bottom>p{display:none}}
 
 .session-bar{position:fixed;right:16px;bottom:8px;z-index:30;background:white;border:1px solid #ddd;padding:4px 8px;border-radius:8px;display:flex;gap:10px;align-items:center;font-size:11px}.session-bar button{padding:5px 8px}@media print{.session-bar{display:none}}
+
+.enrolled-class {
+  display: inline-flex;
+  align-items: center;
+  padding: .25rem .6rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--class-bg, #f1f3f5);
+  color: var(--class-ink, #343a40);
+  font-size: .82rem;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.enrolled-class[data-kart-class="mini"] { --class-bg: #dcfce7; --class-ink: #166534; }
+.enrolled-class[data-kart-class="junior"] { --class-bg: #dbeafe; --class-ink: #1e40af; }
+.enrolled-class[data-kart-class="senior"] { --class-bg: #ffedd5; --class-ink: #9a3412; }
+.enrolled-class[data-kart-class="dd2"] { --class-bg: #fee2e2; --class-ink: #991b1b; }
+.enrolled-class[data-kart-class="master"] { --class-bg: #ede9fe; --class-ink: #5b21b6; }
+.enrolled-class[data-kart-class="trophy"] { --class-bg: #fef3c7; --class-ink: #854d0e; }
+.enrolled-class[data-kart-class="fun"] { --class-bg: #ccfbf1; --class-ink: #115e59; }
