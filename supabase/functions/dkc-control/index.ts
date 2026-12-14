@@ -65,6 +65,19 @@ async function mail(d:any,body:string,inviteUrl='',registration=false){if(Deno.e
   }}else{console.error('Bestätigungsmail: SMTP-Zugangsdaten fehlen');}
   return false;
 }
+async function sendRegistrationConfirmation(d:any,event?:any){
+ let invitation='';
+ let inviteUrl='';
+ if(d.kind==='season'){
+   const {data:setting,error}=await table('mail_settings').select('value').eq('key','whatsapp_invite').maybeSingle();
+   if(error)console.error('DKC-Gruppeneinladung konnte nicht geladen werden.');
+   if (setting?.value) {
+     inviteUrl = setting.value;
+     invitation = '\n\nDer DKC-WhatsApp-Gruppe beitreten (freiwillig):\n' + inviteUrl;
+   }
+ }
+ return event?.title.startsWith('TEST')?false:await mail(d,`Deine ${d.kind==='season'?'Saisoneinschreibung '+d.season:'Gastanmeldung für '+event.title} ist eingegangen.\nStartnummer: ${d.number}\nKlasse: ${d.klasse}${invitation}`,inviteUrl,true);
+}
 Deno.serve(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
  const json=(v:any,status=200)=>new Response(JSON.stringify(v),{status,headers:{...cors,'Content-Type':'application/json'}});
@@ -116,17 +129,7 @@ Deno.serve(async(req:Request)=>{
  const d=person(p);const ip=req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip)))).map(x=>x.toString(16).padStart(2,'0')).join('');const allowed=await result(db.rpc('dkc_rate_check',{p_key:hash}));if(!allowed)return json({error:'Zu viele Anfragen. Bitte in 10 Minuten erneut versuchen.'},429);
  if(path==='/register'){
  if(!['season','guest'].includes(p.kind)||!/^\d{4}$/.test(p.season))throw Error('Saison und Anmeldeart prüfen.');let event=null;if(p.kind==='guest'){event=await one('events',p.eventId);if(!event.open||event.season!==p.season)throw Error('Anmeldung für dieses Rennen geschlossen.');}
- const id=crypto.randomUUID();await result(table('drivers').insert({...d,id,transponder:text(p.transponder),kind:p.kind,public_listing:p.kind==='season'&&p.publish===true,season:p.season,event_id:event?.id||null}));let invitation='';
- let inviteUrl='';
- if(p.kind==='season'){
-   const {data:setting,error}=await table('mail_settings').select('value').eq('key','whatsapp_invite').maybeSingle();
-   if(error)console.error('DKC-Gruppeneinladung konnte nicht geladen werden.');
-   if (setting?.value) {
-     inviteUrl = setting.value;
-     invitation = '\n\nDer DKC-WhatsApp-Gruppe beitreten (freiwillig):\n' + inviteUrl;
-   }
- }
- const mailSent=event?.title.startsWith('TEST')?false:await mail(d,`Deine ${p.kind==='season'?'Saisoneinschreibung '+p.season:'Gastanmeldung für '+event.title} ist eingegangen.\nStartnummer: ${d.number}\nKlasse: ${d.klasse}${invitation}`,inviteUrl,true);return json({ok:true,id,mailSent});}
+ const id=crypto.randomUUID();await result(table('drivers').insert({...d,id,transponder:text(p.transponder),kind:p.kind,public_listing:p.kind==='season'&&p.publish===true,season:p.season,event_id:event?.id||null}));const mailSent=await sendRegistrationConfirmation({...d,kind:p.kind,season:p.season},event);return json({ok:true,id,mailSent});}
  if(!/^[0-9a-f-]{36}$/i.test(p.requestId))throw Error('Bestellkennung fehlt.');const old=await result(table('orders').select('id,email').eq('request_id',p.requestId).maybeSingle());if(old){if(old.email!==d.email)throw Error('Bestellkennung bereits verwendet.');return json({ok:true,id:old.id,duplicate:true,mailSent:false});}
  const offer=await one('offers',p.offerId),event=await one('events',offer.event_id);const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(!offer.open||(offer.deadline&&offer.deadline<today)||(event.tyre_orders_from&&today<event.tyre_orders_from)||(event.tyre_orders_until&&today>event.tyre_orders_until))throw Error('Bestellung geschlossen.');if(offer.price_cents!==p.expectedPriceCents)throw Error('Preis wurde geändert. Bitte neu laden.');const qty=quantity(p.quantity),id=crypto.randomUUID();await result(table('orders').insert({...d,id,request_id:p.requestId,offer_id:offer.id,event_id:offer.event_id,product:offer.name,price_cents:offer.price_cents,quantity:qty}));const mailSent=event.title.startsWith('TEST')?false:await mail(d,`Deine Reifenbestellung ist eingegangen.\nBestellnummer: ${id}\nRennen: ${event.title}\n${qty} × ${offer.name}\nGesamt: ${(qty*offer.price_cents/100).toFixed(2)} EUR\nAbholung und Zahlung gemäß Veranstalterhinweis.`);return json({ok:true,id,mailSent});}
  const u=await user(req);
@@ -166,6 +169,15 @@ Deno.serve(async(req:Request)=>{
  else if(p.action==='editDriver'){
  const fields=person({...p,consent:true});
  await update('drivers',p.id,{...fields,transponder:text(p.transponder)});
+ }
+ else if(p.action==='resendRegistrationMail'){
+ const driver=await one('drivers',p.id);
+ if(!driver.email||!['season','guest'].includes(driver.kind))throw Error('Für diese Anmeldung ist keine Empfängeradresse hinterlegt.');
+ const event=driver.kind==='guest'?await one('events',driver.event_id):undefined;
+ if(event?.title.startsWith('TEST'))throw Error('Für Testveranstaltungen ist der Mailversand deaktiviert.');
+ if(!await sendRegistrationConfirmation(driver,event))return json({error:'Der Mailserver hat die Bestätigung nicht angenommen.'},502);
+ await audit(u.email,p.action);
+ return json({ok:true,mailSent:true});
  }
  else if(p.action==='deleteDriver'){
  const {data,error}=await table('drivers').delete().eq('id',p.id).select('id');
