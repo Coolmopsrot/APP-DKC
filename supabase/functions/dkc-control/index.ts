@@ -47,7 +47,24 @@ async function mail(d:any,body:string,inviteUrl='',registration=false){if(Deno.e
         : htmlMessage;
       html = `<div style="font-family:Arial,sans-serif;line-height:1.55"><img src="cid:logo@dkc-app.info" alt="DKC – Deutsche Kartchallenge" width="240" style="display:block;max-width:100%;height:auto;margin-bottom:24px">${linkedMessage}</div>`;
     }
-    await t.sendMail({attachments,html,bcc:registration?'info@dkc-app.info':undefined,from:Deno.env.get('IONOS_FROM_EMAIL')||Deno.env.get('IONOS_SMTP_USER'),to:d.email,subject:'DKC – Eingang bestätigt',text:message});return true;}catch(e){console.error('Bestätigungsmail fehlgeschlagen');}}return false;}
+    const info=await t.sendMail({attachments,html,bcc:registration?'info@dkc-app.info':undefined,from:Deno.env.get('IONOS_FROM_EMAIL')||Deno.env.get('IONOS_SMTP_USER'),to:d.email,subject:'DKC – Eingang bestätigt',text:message});
+    const accepted=new Set(info.accepted.map((address:string)=>address.toLowerCase()));
+    const recipientAccepted=accepted.has(d.email.toLowerCase());
+    if(registration)console.info('DKC Anmeldebestätigung SMTP', {
+      driverAccepted:recipientAccepted,
+      officeAccepted:accepted.has('info@dkc-app.info'),
+    });
+    return recipientAccepted;
+  }catch(error){
+    const smtpError=error as {code?:string,responseCode?:number,command?:string};
+    console.error('Bestätigungsmail fehlgeschlagen', {
+      code:smtpError.code,
+      responseCode:smtpError.responseCode,
+      command:smtpError.command,
+    });
+  }}else{console.error('Bestätigungsmail: SMTP-Zugangsdaten fehlen');}
+  return false;
+}
 Deno.serve(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
  const json=(v:any,status=200)=>new Response(JSON.stringify(v),{status,headers:{...cors,'Content-Type':'application/json'}});
