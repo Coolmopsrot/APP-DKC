@@ -1,3 +1,5 @@
+import {scoreChampionshipRound} from './championship.mjs';
+import {parseSpeedhiveDaily} from './speedhive.mjs';
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 import nodemailer from 'npm:nodemailer@7.0.10';
 import {text,number,classNumber,person,inspection,quantity,date} from './domain.mjs';
@@ -23,6 +25,19 @@ Deno.serve(async(req:Request)=>{
  if(!/^\d{4}$/.test(season)||!Number.isInteger(page)||page<0||page>100)return json({error:'Ungültige Saison oder Seite.'},400);
  const rows=await result(table('drivers').select('last,first,klasse,team').eq('kind','season').eq('season',season).eq('public_listing',true).order('klasse').order('last').order('first').order('id').range(page*50,page*50+50));
  return json({drivers:rows.slice(0,50),more:rows.length>50});
+ }
+ if(req.method==='GET'&&path==='/championship'){
+   const rounds=await result(table('championship_rounds').select('scores').eq('season','2027'));
+   const drivers=await result(table('drivers').select('id,first,last,public_listing').eq('season','2027').eq('kind','season'));
+   const names=new Map(drivers.map(d=>[d.id,d.public_listing?d.first+' '+d.last:'Name nicht veröffentlicht']));
+   const totals=new Map<string,{name:string;klasse:string;points:number;number:string}>();
+   for(const round of rounds)for(const score of round.scores){
+     const key=score.driverId+':'+score.klasse;
+     const row=totals.get(key)||{name:String(names.get(score.driverId)||'Name nicht veröffentlicht'),klasse:score.klasse,points:0,number:score.number};
+     row.points+=score.points;
+     totals.set(key,row);
+   }
+   return json({standings:[...totals.values()].sort((a,b)=>a.klasse.localeCompare(b.klasse)||b.points-a.points||a.number.localeCompare(b.number))});
  }
  if(req.method==='GET'&&path==='/public')return json({events:await result(table('events').select('*').order('date'))});
  if(req.method==='GET'&&path==='/manage'){
@@ -53,6 +68,34 @@ Deno.serve(async(req:Request)=>{
  if(!/^[0-9a-f-]{36}$/i.test(p.requestId))throw Error('Bestellkennung fehlt.');const old=await result(table('orders').select('id,email').eq('request_id',p.requestId).maybeSingle());if(old){if(old.email!==d.email)throw Error('Bestellkennung bereits verwendet.');return json({ok:true,id:old.id,duplicate:true,mailSent:false});}
  const offer=await one('offers',p.offerId),event=await one('events',offer.event_id);const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(!offer.open||(offer.deadline&&offer.deadline<today)||(event.tyre_orders_from&&today<event.tyre_orders_from)||(event.tyre_orders_until&&today>event.tyre_orders_until))throw Error('Bestellung geschlossen.');if(offer.price_cents!==p.expectedPriceCents)throw Error('Preis wurde geändert. Bitte neu laden.');const qty=quantity(p.quantity),id=crypto.randomUUID();await result(table('orders').insert({...d,id,request_id:p.requestId,offer_id:offer.id,event_id:offer.event_id,product:offer.name,price_cents:offer.price_cents,quantity:qty}));const mailSent=event.title.startsWith('TEST')?false:await mail(d,`Deine Reifenbestellung ist eingegangen.\nBestellnummer: ${id}\nRennen: ${event.title}\n${qty} × ${offer.name}\nGesamt: ${(qty*offer.price_cents/100).toFixed(2)} EUR\nAbholung und Zahlung gemäß Veranstalterhinweis.`);return json({ok:true,id,mailSent});}
  const u=await user(req);
+ if(path==='/championship'){
+   admin(u);
+   const event=await one('events',p.eventId);
+   if(event.season!=='2027'||/^test/i.test(event.title))throw Error('Bitte einen offiziellen Lauf 2027 wählen.');
+   if(typeof p.csv!=='string')throw Error('Bitte eine Speedhive-CSV auswählen.');
+   const rows=parseSpeedhiveDaily(p.csv);
+   if(!rows.length)throw Error('Die Datei enthält keine Ergebnisse.');
+   const entries=await result(table('entries').select('number,driver_id').eq('event_id',event.id));
+   const drivers=await result(table('drivers').select('id,number,klasse,kind,event_id,first,last').eq('season',event.season));
+   const normalize=(value:string)=>value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+   const seen=new Set<string>();
+   const matched=rows.map(row=>{
+     const matches=drivers.filter(d=>(d.klasse===row.klasse||d.klasse==='Rotax '+row.klasse)&&
+       (entries.some(e=>e.driver_id===d.id&&e.number===row.number)||d.kind==='guest'&&d.event_id===event.id&&d.number===row.number)&&
+       [d.first+d.last,d.last+d.first].some(name=>normalize(name)===normalize(row.name)));
+     if(matches.length!==1)throw Error('Zuordnung prüfen: '+row.number+' · '+row.name+' · '+row.klasse);
+     const d=matches[0];
+     if(seen.has(d.id))throw Error('Doppelter Fahrer: '+row.name);
+     seen.add(d.id);
+     return {...row,klasse:d.klasse,driverId:d.id,kind:d.kind};
+   });
+   const scores=scoreChampionshipRound(matched);
+   if(p.publish===true){
+     await result(table('championship_rounds').upsert({event_id:event.id,season:event.season,scores}));
+     await audit(u.email,'championship');
+   }
+   return json({scores,guests:matched.length-scores.length});
+ }
  if(path==='/manage'){
  if(p.action==='inspect'){const values=inspection(p);await update('entries',p.id,{...values,inspector:u.email,checked_at:new Date().toISOString(),version:p.version+1},p.version);}
  else {admin(u);
