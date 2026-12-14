@@ -86,6 +86,11 @@ Deno.serve(async(req:Request)=>{
    await update('events',p.eventId,{tyre_orders_from:from,tyre_orders_until:until});
  }
  else if(p.action==='order')await update('orders',p.id,{quantity:quantity(p.quantity),paid:p.paid===true,cancelled:p.cancelled===true,version:p.version+1},p.version);
+ else if(p.action==='documentCategory'){
+   const categories=['Ausschreibung','Technisches Reglement','Sportliches Reglement','Zeitplan','Fahrerinformation','Sonstiges'];
+   if(!categories.includes(p.category))throw Error('Bitte eine gültige Dokumentkategorie auswählen.');
+   await update('documents',p.id,{category:p.category});
+ }
  else if(p.action==='publish')await update('documents',p.id,{published:p.published===true});
  else throw Error('Unbekannte Aktion.');
  }else return json({error:'Nicht gefunden.'},404);
