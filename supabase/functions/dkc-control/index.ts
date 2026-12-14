@@ -1,6 +1,7 @@
 import {scoreChampionshipRound} from './championship.mjs';
 import {parseSpeedhiveDaily} from './speedhive.mjs';
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
+import QRCode from 'npm:qrcode@1.5.4';
 import nodemailer from 'npm:nodemailer@7.0.10';
 import {text,number,classNumber,person,inspection,quantity,date} from './domain.mjs';
 const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -12,7 +13,19 @@ async function user(req:Request){const token=req.headers.get('Authorization')?.r
 function admin(u:any){if(u.role!=='admin')throw Object.assign(Error('Nur Administratoren dürfen diese Aktion ausführen.'),{status:403});}
 async function update(n:string,id:string,values:any,version?:number){let q=table(n).update(values).eq('id',id);if(version!==undefined){if(!Number.isInteger(version))throw Error('Versionsnummer fehlt.');q=q.eq('version',version);}const r=await result(q.select('id'));if(!r.length)throw Error('Zwischenzeitlich geändert. Bitte aktualisieren und erneut öffnen.');}
 async function audit(email:string,action:string){const {error}=await table('audit').insert({actor:email,action});if(error)console.error('Audit konnte nicht gespeichert werden',error.code);}
-async function mail(d:any,body:string){if(Deno.env.get('IONOS_SMTP_USER')&&Deno.env.get('IONOS_SMTP_PASS')){try{const port=Number(Deno.env.get('IONOS_SMTP_PORT')||587);const t=nodemailer.createTransport({host:Deno.env.get('IONOS_SMTP_HOST')||'smtp.ionos.de',port,secure:port===465,requireTLS:port!==465,connectionTimeout:8000,socketTimeout:10000,auth:{user:Deno.env.get('IONOS_SMTP_USER'),pass:Deno.env.get('IONOS_SMTP_PASS')}});await t.sendMail({from:Deno.env.get('IONOS_FROM_EMAIL')||Deno.env.get('IONOS_SMTP_USER'),to:d.email,subject:'DKC – Eingang bestätigt',text:`Hallo ${d.first} ${d.last},\n\n${body}\n\nDKC – Deutsche Kartchallenge`});return true;}catch(e){console.error('Bestätigungsmail fehlgeschlagen');}}return false;}
+async function mail(d:any,body:string,inviteUrl=''){if(Deno.env.get('IONOS_SMTP_USER')&&Deno.env.get('IONOS_SMTP_PASS')){try{const port=Number(Deno.env.get('IONOS_SMTP_PORT')||587);const t=nodemailer.createTransport({host:Deno.env.get('IONOS_SMTP_HOST')||'smtp.ionos.de',port,secure:port===465,requireTLS:port!==465,connectionTimeout:8000,socketTimeout:10000,auth:{user:Deno.env.get('IONOS_SMTP_USER'),pass:Deno.env.get('IONOS_SMTP_PASS')}});const attachments = [];
+    if (inviteUrl) {
+      try {
+        attachments.push({
+          filename: 'DKC-WhatsApp-QR.png',
+          content: await QRCode.toBuffer(inviteUrl, { width: 360 }),
+          contentType: 'image/png',
+        });
+      } catch {
+        console.error('WhatsApp-QR-Code konnte nicht erzeugt werden');
+      }
+    }
+    await t.sendMail({attachments,from:Deno.env.get('IONOS_FROM_EMAIL')||Deno.env.get('IONOS_SMTP_USER'),to:d.email,subject:'DKC – Eingang bestätigt',text:`Hallo ${d.first} ${d.last},\n\n${body}\n\nDKC – Deutsche Kartchallenge`});return true;}catch(e){console.error('Bestätigungsmail fehlgeschlagen');}}return false;}
 Deno.serve(async(req:Request)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
  const json=(v:any,status=200)=>new Response(JSON.stringify(v),{status,headers:{...cors,'Content-Type':'application/json'}});
@@ -65,12 +78,16 @@ Deno.serve(async(req:Request)=>{
  if(path==='/register'){
  if(!['season','guest'].includes(p.kind)||!/^\d{4}$/.test(p.season))throw Error('Saison und Anmeldeart prüfen.');let event=null;if(p.kind==='guest'){event=await one('events',p.eventId);if(!event.open||event.season!==p.season)throw Error('Anmeldung für dieses Rennen geschlossen.');}
  const id=crypto.randomUUID();await result(table('drivers').insert({...d,id,transponder:text(p.transponder),kind:p.kind,public_listing:p.kind==='season'&&p.publish===true,season:p.season,event_id:event?.id||null}));let invitation='';
+ let inviteUrl='';
  if(p.kind==='season'){
    const {data:setting,error}=await table('mail_settings').select('value').eq('key','whatsapp_invite').maybeSingle();
    if(error)console.error('DKC-Gruppeneinladung konnte nicht geladen werden.');
-   if(setting?.value)invitation='\n\nDer DKC-WhatsApp-Gruppe beitreten (freiwillig):\n'+setting.value;
+   if (setting?.value) {
+     inviteUrl = setting.value;
+     invitation = '\n\nDer DKC-WhatsApp-Gruppe beitreten (freiwillig):\n' + inviteUrl;
+   }
  }
- const mailSent=event?.title.startsWith('TEST')?false:await mail(d,`Deine ${p.kind==='season'?'Saisoneinschreibung '+p.season:'Gastanmeldung für '+event.title} ist eingegangen.\nStartnummer: ${d.number}\nKlasse: ${d.klasse}\nDie Rennleitung bestätigt die tatsächliche Rennteilnahme separat.${invitation}`);return json({ok:true,id,mailSent});}
+ const mailSent=event?.title.startsWith('TEST')?false:await mail(d,`Deine ${p.kind==='season'?'Saisoneinschreibung '+p.season:'Gastanmeldung für '+event.title} ist eingegangen.\nStartnummer: ${d.number}\nKlasse: ${d.klasse}\nDie Rennleitung bestätigt die tatsächliche Rennteilnahme separat.${invitation}`,inviteUrl);return json({ok:true,id,mailSent});}
  if(!/^[0-9a-f-]{36}$/i.test(p.requestId))throw Error('Bestellkennung fehlt.');const old=await result(table('orders').select('id,email').eq('request_id',p.requestId).maybeSingle());if(old){if(old.email!==d.email)throw Error('Bestellkennung bereits verwendet.');return json({ok:true,id:old.id,duplicate:true,mailSent:false});}
  const offer=await one('offers',p.offerId),event=await one('events',offer.event_id);const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(!offer.open||(offer.deadline&&offer.deadline<today)||(event.tyre_orders_from&&today<event.tyre_orders_from)||(event.tyre_orders_until&&today>event.tyre_orders_until))throw Error('Bestellung geschlossen.');if(offer.price_cents!==p.expectedPriceCents)throw Error('Preis wurde geändert. Bitte neu laden.');const qty=quantity(p.quantity),id=crypto.randomUUID();await result(table('orders').insert({...d,id,request_id:p.requestId,offer_id:offer.id,event_id:offer.event_id,product:offer.name,price_cents:offer.price_cents,quantity:qty}));const mailSent=event.title.startsWith('TEST')?false:await mail(d,`Deine Reifenbestellung ist eingegangen.\nBestellnummer: ${id}\nRennen: ${event.title}\n${qty} × ${offer.name}\nGesamt: ${(qty*offer.price_cents/100).toFixed(2)} EUR\nAbholung und Zahlung gemäß Veranstalterhinweis.`);return json({ok:true,id,mailSent});}
  const u=await user(req);
