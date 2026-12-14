@@ -88,8 +88,11 @@ Deno.serve(async(req:Request)=>{
  if(req.method==='GET'&&path==='/enrolled'){
  const season=url.searchParams.get('season')||'', page=Number(url.searchParams.get('page')||0);
  if(!/^\d{4}$/.test(season)||!Number.isInteger(page)||page<0||page>100)return json({error:'Ungültige Saison oder Seite.'},400);
- const rows=await result(table('drivers').select('last,first,klasse,team').eq('kind','season').eq('season',season).eq('public_listing',true).order('klasse').order('last').order('first').order('id').range(page*50,page*50+50));
- return json({drivers:rows.slice(0,50),more:rows.length>50});
+ const rows=await result(table('drivers').select('last,first,klasse,team,number,public_start_number').eq('kind','season').eq('season',season).eq('public_listing',true).order('klasse').order('last').order('first').order('id').range(page*50,page*50+50));
+ const drivers=rows.slice(0,50).map(({last,first,klasse,team,number,public_start_number})=>({
+   last,first,klasse,team,...(public_start_number?{number}:{}),
+ }));
+ return json({drivers,more:rows.length>50});
  }
  if(req.method==='GET'&&path==='/championship'){
    const rounds=await result(table('championship_rounds').select('scores').eq('season','2027'));
@@ -129,7 +132,7 @@ Deno.serve(async(req:Request)=>{
  const d=person(p);const ip=req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip)))).map(x=>x.toString(16).padStart(2,'0')).join('');const allowed=await result(db.rpc('dkc_rate_check',{p_key:hash}));if(!allowed)return json({error:'Zu viele Anfragen. Bitte in 10 Minuten erneut versuchen.'},429);
  if(path==='/register'){
  if(!['season','guest'].includes(p.kind)||!/^\d{4}$/.test(p.season))throw Error('Saison und Anmeldeart prüfen.');let event=null;if(p.kind==='guest'){event=await one('events',p.eventId);if(!event.open||event.season!==p.season)throw Error('Anmeldung für dieses Rennen geschlossen.');}
- const id=crypto.randomUUID();await result(table('drivers').insert({...d,id,transponder:text(p.transponder),kind:p.kind,public_listing:p.kind==='season'&&p.publish===true,championship_name_public:p.kind==='season'&&p.publish===true,season:p.season,event_id:event?.id||null}));const mailSent=await sendRegistrationConfirmation({...d,kind:p.kind,season:p.season},event);return json({ok:true,id,mailSent});}
+ const id=crypto.randomUUID();await result(table('drivers').insert({...d,id,transponder:text(p.transponder),kind:p.kind,public_listing:p.kind==='season'&&p.publish===true,public_start_number:p.kind==='season'&&p.publish===true&&p.publishNumber===true,championship_name_public:p.kind==='season'&&p.publish===true,season:p.season,event_id:event?.id||null}));const mailSent=await sendRegistrationConfirmation({...d,kind:p.kind,season:p.season},event);return json({ok:true,id,mailSent});}
  if(!/^[0-9a-f-]{36}$/i.test(p.requestId))throw Error('Bestellkennung fehlt.');const old=await result(table('orders').select('id,email').eq('request_id',p.requestId).maybeSingle());if(old){if(old.email!==d.email)throw Error('Bestellkennung bereits verwendet.');return json({ok:true,id:old.id,duplicate:true,mailSent:false});}
  const offer=await one('offers',p.offerId),event=await one('events',offer.event_id);const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(!offer.open||(offer.deadline&&offer.deadline<today)||(event.tyre_orders_from&&today<event.tyre_orders_from)||(event.tyre_orders_until&&today>event.tyre_orders_until))throw Error('Bestellung geschlossen.');if(offer.price_cents!==p.expectedPriceCents)throw Error('Preis wurde geändert. Bitte neu laden.');const qty=quantity(p.quantity),id=crypto.randomUUID();await result(table('orders').insert({...d,id,request_id:p.requestId,offer_id:offer.id,event_id:offer.event_id,product:offer.name,price_cents:offer.price_cents,quantity:qty}));const mailSent=event.title.startsWith('TEST')?false:await mail(d,`Deine Reifenbestellung ist eingegangen.\nBestellnummer: ${id}\nRennen: ${event.title}\n${qty} × ${offer.name}\nGesamt: ${(qty*offer.price_cents/100).toFixed(2)} EUR\nAbholung und Zahlung gemäß Veranstalterhinweis.`);return json({ok:true,id,mailSent});}
  const u=await user(req);
@@ -173,6 +176,7 @@ Deno.serve(async(req:Request)=>{
    const driver=await one('drivers',p.id);
    if(driver.kind==='season'){
      publication.public_listing=p.publicListing;
+     if(!p.publicListing||typeof p.publicStartNumber==='boolean')publication.public_start_number=p.publicListing&&p.publicStartNumber===true;
      publication.championship_name_public=p.publicListing&&(driver.championship_name_public??driver.public_listing)===true;
    }
  }
